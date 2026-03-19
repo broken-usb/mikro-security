@@ -1,0 +1,350 @@
+program MASTER
+
+dim cont_t0         as byte
+dim entrada         as word
+dim temp            as byte[3]
+dim valor_salvo     as word
+dim uni_save        as byte
+dim dez_save        as byte
+dim cen_save        as byte
+dim estado          as byte
+dim salvar          as boolean
+dim log_terminal    as boolean
+dim log_keypad      as boolean
+dim borda           as boolean
+dim alarm_num       as byte
+dim desarmar        as boolean
+dim alarm_mask      as byte
+dim rx_char         as byte      ' Armazena o caractere recebido pela UART
+dim rx_buffer       as byte[3]   ' Buffer para os 3 digitos da senha
+dim rx_index        as byte      ' Indice atual do buffer (quantos digitos foram digitados)
+dim received_number as word      ' O numero final convertido
+
+sub procedure interrupt()
+    if INTCON.T0IF = 1 then
+        inc(cont_t0)
+
+        ' Bloco de 10ms
+        if cont_t0 = 10 then
+            ' SÓ DISPARA SE O SENSOR TIVER ATIVO E A MÁSCARA ESTIVER DESLIGADA
+            if (testbit(portc,0) = 1) and (testbit(alarm_mask, 0) = 0) then
+                PORTA = 1
+            end if
+
+            ' Lógica de Salvar EEPROM
+            if salvar = true then
+                uni_save = entrada mod 10
+                dez_save = (entrada div 10) mod 10
+                cen_save = entrada div 100
+                Eeprom_Write(0,uni_save)
+                Eeprom_Write(1,dez_save)
+                Eeprom_Write(2,cen_save)
+                salvar = false
+            end if
+        end if
+
+        ' Checa os outros alarmes
+        if cont_t0 = 20 then
+            if (testbit(portc,1) = 1) and (testbit(alarm_mask, 1) = 0) then
+                PORTA = 2
+            end if
+        end if
+        if cont_t0 = 30 then
+            if (testbit(portc,2) = 1) and (testbit(alarm_mask, 2) = 0) then
+                PORTA = 3
+            end if
+        end if
+        if cont_t0 = 40 then
+            if (testbit(portc,3) = 1) and (testbit(alarm_mask, 3) = 0) then
+                PORTA = 4
+            end if
+        end if
+        if cont_t0 = 50 then
+            if (testbit(portc,4) = 1) and (testbit(alarm_mask, 4) = 0) then
+                PORTA = 5
+            end if
+        end if
+        if cont_t0 = 60 then
+            if (testbit(portc,5) = 1) and (testbit(alarm_mask, 5) = 0) then
+                PORTA = 6
+            end if
+        end if
+
+        ' Reset do timer
+        if cont_t0 = 70 then
+            cont_t0 = 0
+            PORTA = 0
+        end if
+
+        INTCON.T0IF = 0
+    end if
+end sub
+
+sub procedure Menu()
+    Usart_Write(13)
+    Usart_Write_Text("Menu: (D)esarmar, (S)air")
+    Usart_Write(13)
+    Usart_Write_Text("> ")
+end sub
+
+main:
+TRISA = %00001000
+TRISB = %00000000
+TRISC = %00111111
+
+ANSEL = %00000000
+ANSELH= %00000000
+
+INTCON=%10100000
+'*******************************************
+' INTCON bit a bit
+'*******************************************
+'INTCON=%111100001
+'Bit 7 (GIE) --> 1 - Habilita interrupções / 0 - Desabilita.
+'Bit 6 (PEIE)--> 1 - Habilita interrupções por hardware / 0 - Desabilita.
+'Bit 5 (T0IE)--> 1 - Habilita Timer0 / 0 - Desabilita.
+'Bit 4 (INTE)--> 1 - Habilita Interrupção externa em RA2/INT / 0 - Desabilita.
+'Bit 3 (RABIE)-> 1 - Habilita Mudança de interrupção em PORTA/PORTB / 0 - Desabilita.Nos pinos de uso geral.
+'Bit 2 (T0IF)--> 1 - Estouro de tempo de timer0 / 0 - Sem estouro. Deve ser zerado por software.
+'Bit 1 (INTF)--> 1 - Mostra que houve interrupção externa RA2 - 0 - Não houve. Deve ser zerado por software.
+'Bit 0 (RABIF)-> 1 - Mudança de estado de E/S em PORTA/B / 0- Não houve mudança. Deve ser zerado por softwre.
+
+OPTION_REG=%11010001      ' 1 milissegundo
+'*******************************************
+' OPTION_REG bit a bit
+'*******************************************
+'OPTION_REG=%11010001
+'Bit 7 (RABPU) --> 1 - Desabilita os pull-ups internos das portas / 0- Habilita. PORTA/B
+'Bit 6 (INTEDG)--> 1 - Detecta a interrupção na subida da borda /  0 - Detecta na descida.
+'Bit 5 (TOCS)  --> 1 - Interrupção na transição de RA2 / 0 - Transição por ciclo.
+'Bit 4 (TOSE)  --> 1 - Incrementa em alto para baixo. / 0 - Incremento de baixo para alto.
+'Bit 3 (PSA)   --> 1 - Acessa prescaler pelo WDT (Cão de guarda). / 0 - Acessa prescaler por timer0.
+'Bit 2,1,0 (PS)--> 001 - Divide o ciclo em 1:4. Equivalente a 1 milissegundo. Para oscilador em 4 MHz.
+
+PORTA = 0
+PORTB = 0
+PORTC = 0
+
+valor_salvo = 0
+' Le a senha do Terminal da memória EEprom
+temp[0] = EEprom_Read(0)
+temp[1] = EEprom_Read(1)
+temp[2] = EEprom_Read(2)
+valor_salvo = (temp[2] * 100) + (temp[1] * 10) + temp[0]
+
+estado       = 0
+cont_t0      = 0
+entrada      = 0
+borda        = false
+log_terminal = false
+log_keypad   = false
+salvar       = false
+desarmar     = false
+
+alarm_mask   = 0
+
+rx_index        = 0
+received_number = 0
+rx_buffer[0]    = 0
+rx_buffer[1]    = 0
+rx_buffer[2]    = 0
+
+' Inia o Terminal com um BaudRate de 9600
+USART_INIT(9600)
+
+Usart_Write_Text("Alarme")
+Usart_Write(13)
+
+if (valor_salvo = 0) then
+    Usart_Write_Text("Set Senha (1-3):")
+else
+    Usart_Write_Text("Senha (1-3):")
+end if
+Usart_Write(13) ' Nova linha
+
+executa:
+
+    ' Verifica se há um novo caractere na UART
+    if (Usart_Data_Ready() > 0) then
+        rx_char = Usart_Read() ' Lê o caractere
+
+        ' --------------------------------------------------
+        ' ESTADO 0: TELA DE LOGIN
+        ' --------------------------------------------------
+        if (estado = 0) then
+
+            ' 1. Usuário pressionou ENTER (Processa Senha)
+            if (rx_char = 13) then
+                Usart_Write(13)
+                if (rx_index > 0) then
+                    ' Converte o buffer (ASCII) para um número (Word)
+                    received_number = 0
+                    if rx_index = 1 then
+                       received_number = (rx_buffer[0] - "0")
+                    end if
+                    if rx_index = 2 then
+                       received_number = (rx_buffer[0] - "0")*10 + (rx_buffer[1] - "0")
+                    end if
+                    if rx_index = 3 then
+                       received_number = (rx_buffer[0] - "0")*100 + (rx_buffer[1] - "0")*10 + (rx_buffer[2] - "0")
+                    end if
+
+                    ' CASO 1: Nenhuma senha salva (valor_salvo = 0).
+                    if (valor_salvo = 0) then
+                         entrada = received_number
+                         salvar = true
+                         valor_salvo = entrada
+                         Usart_Write_Text("Senha OK. Login:")
+                         Usart_Write(13)
+
+                    ' CASO 2: Já existe uma senha. Tenta LOGAR.
+                    else
+                         if (received_number = valor_salvo) then
+                             ' *** LOGIN COM SUCESSO ***
+                             log_terminal = true
+                             estado = 1
+                             Usart_Write_Text("Logado.")
+                             Menu() ' Chama a sub-rotina de menu
+                         else
+                             Usart_Write_Text("Erro. Senha:")
+                             Usart_Write(13)
+                         end if
+                    end if
+                end if
+                rx_index = 0 ' Limpa o buffer
+
+            ' 2. Usuário pressionou 'R' (Debug Reset)
+            else
+                if (rx_char = "R") or (rx_char = "r") then
+                     Usart_Write(13)
+                     Usart_Write_Text("RESET.")
+                     valor_salvo = 0
+                     rx_index = 0
+                     log_terminal = false
+                     Usart_Write(13)
+                     Usart_Write_Text("Set Nova Senha(1-3):")
+                     Usart_Write(13)
+
+                ' 3. Usuário pressionou um DÍGITO
+                else
+                    if (rx_char >= "0") and (rx_char <= "9") then
+                        if (rx_index < 3) then
+                            Usart_Write("*")
+                            rx_buffer[rx_index] = rx_char
+                            inc(rx_index)
+                        end if
+
+                    ' 4. Usuário pressionou BACKSPACE
+                    else
+                        if (rx_char = 8) then
+                             if (rx_index > 0) then
+                                dec(rx_index)
+                                Usart_Write(8)
+                                Usart_Write(" ")
+                                Usart_Write(8)
+                             end if
+                        end if ' Fim do if Backspace
+                    end if ' Fim do else Dígito
+                end if ' Fim do else 'R'
+            end if ' Fim do else Enter
+
+        ' Se não estava no ESTADO 0...
+        else
+            ' --------------------------------------------------
+            ' ESTADO 1: MENU ADM (ESPERANDO 'D' ou 'S')
+            ' --------------------------------------------------
+            if (estado = 1) then
+
+                ' Opção 'D' (Desarmar)
+                if (rx_char = "D") or (rx_char = "d") then
+                    Usart_Write(13)
+                    Usart_Write_Text("Desarmar Alarme (1-6)? ")
+                    estado = 2  ' Muda para o estado "Esperando Número"
+
+                ' Opção 'S' (Sair / Logout)
+                else
+                    if (rx_char = "S") or (rx_char = "s") then
+                        Usart_Write(13)
+                        Usart_Write_Text("Logoff.")
+                        log_terminal = false
+                        estado = 0
+                        Usart_Write(13)
+                        Usart_Write_Text("Senha (1-3):")
+                        Usart_Write(13)
+
+                    ' Comando inválido
+                    else
+                        Usart_Write(13)
+                        Usart_Write_Text("Cmd? (D/S)")
+                        Menu() ' Mostra o menu de novo
+                    end if ' Fim do else 'S'
+                end if ' Fim do if 'D'
+
+            ' Se não estava no ESTADO 1...
+            else
+                ' --------------------------------------------------
+                ' ESTADO 2: ESPERANDO NUMERO DO ALARME (1-6)
+                ' --------------------------------------------------
+                if (estado = 2) then
+
+                    ' Verifica se o caractere é um número entre '1' e '6'
+                    if (rx_char >= "1") and (rx_char <= "6") then
+                        Usart_Write(rx_char) ' Mostra o número digitado
+
+                        ' *** INICIO DO CÓDIGO INLINED ***
+
+                        alarm_num = rx_char - "0" ' Converte char '1' para num 1
+
+                        ' 1. Seta o bit da máscara (para não re-armar sozinho)
+                        setbit(alarm_mask, (alarm_num - 1))
+
+                        ' 2. Desabilita interrupções para o pulso
+                        INTCON.GIE = 0
+
+                        ' 3. Seta os dois sinais (Número e Desarme)
+                        setbit(PORTC, 6)
+                        PORTA = alarm_num
+
+                        ' 4. Segura os dois por 100ms
+                        Delay_ms(100)
+
+                        ' *** CORREÇÃO DE TIMING AQUI ***
+
+                        ' 5. DESLIGA O NÚMERO (PORTA) PRIMEIRO
+                        PORTA = 0
+
+                        ' 6. ESPERA o SLAVE terminar o ciclo de leitura (o ciclo dele é de 60ms)
+                        Delay_ms(70)
+
+                        ' 7. AGORA sim desliga o sinal de DESARME
+                        clearbit(PORTC, 6)
+
+                        ' 8. Reabilita interrupções
+                        INTCON.GIE = 1
+
+                        Usart_Write_Text(" Desarmado.")
+                        Usart_Write(13)
+                        ' *** FIM DO CÓDIGO INLINED ***
+
+                        ' Retorna ao menu ADM
+                        estado = 1
+                        Menu()
+
+                    ' Dígito inválido
+                    else
+                        Usart_Write(13)
+                        Usart_Write_Text("Invalido (1-6).")
+                        Usart_Write(13)
+                        Usart_Write_Text("Desarmar Alarme (1-6)? ")
+                    end if ' Fim do if '1'-'6'
+
+                end if ' Fim do if estado = 2
+
+            end if ' Fim do else estado = 1
+
+        end if ' Fim do else estado = 0
+
+    end if ' Fim do Usart_Data_Ready
+
+    goto executa
+end.

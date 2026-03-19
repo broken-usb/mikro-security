@@ -1,0 +1,96 @@
+program SLAVE_4X4
+
+dim tecla       as byte
+dim cont_t0     as byte
+
+sub procedure interrupt()
+    If INTCON.T0IF = 1 THEN
+       inc(cont_t0)
+       if cont_t0 = 10 then
+          tecla = Keypad_Read
+        if (tecla > 0) and (tecla < 12) then
+              if tecla = 3 then ' 1
+                 PORTA = 1
+              end if
+
+              if tecla = 7 then ' 2
+                 PORTA = 2
+              end if
+
+              if tecla = 11 then ' 3
+                 PORTA = 3
+              end if
+
+              if tecla = 2 then ' 4
+                 PORTA = 4
+              end if
+
+              if tecla = 6 then ' 5
+                 PORTA = 5
+              end if
+
+              if tecla = 10 then ' 6
+                 PORTA = 6
+              end if
+         end if
+       end if
+       
+       if cont_t0 = 20 then
+          PORTA = 0
+          
+          cont_t0 = 0
+       end if
+       Intcon.T0IF = 0
+    end if
+end sub
+
+main:
+TRISA = %00000000
+TRISB = %00000000
+' TRISC é controlado pelo KeyPad_Init
+
+ANSEL = %00000000
+ANSELH= %00000000
+
+INTCON=%10100000
+'*******************************************
+' INTCON bit a bit
+'*******************************************
+'INTCON=%111100001
+'Bit 7 (GIE) --> 1 - Habilita interrupções / 0 - Desabilita.
+'Bit 6 (PEIE)--> 1 - Habilita interrupções por hardware / 0 - Desabilita.
+'Bit 5 (T0IE)--> 1 - Habilita Timer0 / 0 - Desabilita.
+'Bit 4 (INTE)--> 1 - Habilita Interrupção externa em RA2/INT / 0 - Desabilita.
+'Bit 3 (RABIE)-> 1 - Habilita Mudança de interrupção em PORTA/PORTB / 0 - Desabilita.Nos pinos de uso geral.
+'Bit 2 (T0IF)--> 1 - Estouro de tempo de timer0 / 0 - Sem estouro. Deve ser zerado por software.
+'Bit 1 (INTF)--> 1 - Mostra que houve interrupção externa RA2 - 0 - Não houve. Deve ser zerado por software.
+'Bit 0 (RABIF)-> 1 - Mudança de estado de E/S em PORTA/B / 0- Não houve mudança. Deve ser zerado por softwre.
+
+OPTION_REG=%11010001      ' 1 milissegundo
+'*******************************************
+' OPTION_REG bit a bit
+'*******************************************
+'OPTION_REG=%11010001
+'Bit 7 (RABPU) --> 1 - Desabilita os pull-ups internos das portas / 0- Habilita. PORTA/B
+'Bit 6 (INTEDG)--> 1 - Detecta a interrupção na subida da borda /  0 - Detecta na descida.
+'Bit 5 (TOCS)  --> 1 - Interrupção na transição de RA2 / 0 - Transição por ciclo.
+'Bit 4 (TOSE)  --> 1 - Incrementa em alto para baixo. / 0 - Incremento de baixo para alto.
+'Bit 3 (PSA)   --> 1 - Acessa prescaler pelo WDT (Cão de guarda). / 0 - Acessa prescaler por timer0.
+'Bit 2,1,0 (PS)--> 001 - Divide o ciclo em 1:4. Equivalente a 1 milissegundo. Para oscilador em 4 MHz.
+
+KeyPad_Init(PORTC)
+
+PORTA = 0
+PORTB = 0
+PORTC = 0
+
+tecla       = 0
+cont_t0     = 0
+
+
+executa:
+    ' Sem código no Executa todo o código está
+    ' sendo executado no Interrupt
+
+    goto executa
+end.

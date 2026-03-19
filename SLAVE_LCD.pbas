@@ -1,0 +1,262 @@
+program SLAVE_LCD
+
+dim cont_t0    as byte
+dim master_out as byte
+dim keypad_in  as byte
+dim alarme     as byte[6]
+dim texto      as byte[6]
+
+sub procedure StatusAlarme()
+    dim i as byte
+
+    ' 1. Começa assumindo que não há nenhum alarme ativo
+    clearbit(portc,1)
+
+    ' 2. Faz um loop pelos 6 alarmes
+    for i = 0 to 5
+        if alarme[i] = 1 then
+            ' 3. Se encontrar QUALQUER alarme ativo...
+            setbit(portc,1)
+            exit
+        end if
+    next i
+end sub
+
+sub procedure interrupt()
+    if INTCON.T0IF = 1 then
+       inc(cont_t0)
+       
+       if cont_t0 = 2 then
+          ' Armazena a entrada do PortA (Master)
+          master_out = PORTA
+       end if
+       
+       if cont_t0 = 4 then
+          ' Armazena a entrada do PortB (Slave 4x4)
+          ' Divide por 16 para adaptar os valores
+          keypad_in  = (PORTB div 16)
+       end if
+       ' Verifica se algum alarme foi acionado
+       '
+       ' Possui um intervalo de ~10ms entre cada checagem
+       '
+       ' Caso o PortB 7 esteja ativado ele desarma
+       ' o(s) alarme(s) ao invez de ativa-los
+       '
+       ' Tambem checa se o Slave 4x4 enviou alguma tecla,
+       ' se enviou então ele desliga o alarme da tecla que foi enviada pelo Slave 4x4
+       if cont_t0 = 10 then
+          if (master_out = 1) and (testbit(portb,7) = 0) then
+                alarme[0] = 1
+          else
+              if (master_out = 1) and (testbit(portb,7) = 1) then
+                    alarme[0] = 0
+              end if
+          end if
+          
+          if keypad_in = 1 then
+             alarme[0] = 0
+          end if
+       end if
+
+       if cont_t0 = 20 then
+          if (master_out = 2) and (testbit(portb,7) = 0)  then
+                alarme[1] = 1
+          else
+              if (master_out = 2) and (testbit(portb,7) = 1)  then
+                    alarme[1] = 0
+              end if
+          end if
+          
+          if keypad_in = 2 then
+             alarme[1] = 0
+          end if
+       end if
+
+       if cont_t0 = 30 then
+          if (master_out = 3) and (testbit(portb,7) = 0)  then
+                alarme[2] = 1
+          else
+              if (master_out = 3) and (testbit(portb,7) = 1)  then
+                    alarme[2] = 0
+              end if
+          end if
+          
+          if keypad_in = 3 then
+             alarme[2] = 0
+          end if
+      end if
+
+      if cont_t0 = 40 then
+         if (master_out = 4) and (testbit(portb,7) = 0)  then
+                alarme[3] = 1
+         else
+             if (master_out = 4) and (testbit(portb,7) = 1)  then
+                    alarme[3] = 0
+             end if
+         end if
+         
+         if keypad_in = 4 then
+            alarme[3] = 0
+         end if
+      end if
+
+      if cont_t0 = 50 then
+         if (master_out = 5) and (testbit(portb,7) = 0)  then
+                alarme[4] = 1
+         else
+             if (master_out = 5) and (testbit(portb,7) = 1)  then
+                    alarme[4] = 0
+             end if
+         end if
+         
+         if keypad_in = 5 then
+            alarme[4] = 0
+         end if
+      end if
+
+      if cont_t0 = 60 then
+         if (master_out = 6) and (testbit(portb,7) = 0)  then
+                alarme[5] = 1
+         else
+             if (master_out = 6) and (testbit(portb,7) = 1)  then
+                    alarme[5] = 0
+             end if
+         end if
+         
+         if keypad_in = 6 then
+            alarme[5] = 0
+         end if
+
+         ' Reinicia o Timer
+         cont_t0 = 0
+      end if
+
+       INTCON.T0IF = 0
+    end if
+
+end sub
+
+main:
+TRISA = %00000111
+TRISB = %11110000
+TRISC = %00000000
+
+ANSEL = %00000000
+ANSELH= %00000000
+
+INTCON=%10100000
+'*******************************************
+' INTCON bit a bit
+'*******************************************
+'INTCON=%111100001
+'Bit 7 (GIE) --> 1 - Habilita interrupções / 0 - Desabilita.
+'Bit 6 (PEIE)--> 1 - Habilita interrupções por hardware / 0 - Desabilita.
+'Bit 5 (T0IE)--> 1 - Habilita Timer0 / 0 - Desabilita.
+'Bit 4 (INTE)--> 1 - Habilita Interrupção externa em RA2/INT / 0 - Desabilita.
+'Bit 3 (RABIE)-> 1 - Habilita Mudança de interrupção em PORTA/PORTB / 0 - Desabilita.Nos pinos de uso geral.
+'Bit 2 (T0IF)--> 1 - Estouro de tempo de timer0 / 0 - Sem estouro. Deve ser zerado por software.
+'Bit 1 (INTF)--> 1 - Mostra que houve interrupção externa RA2 - 0 - Não houve. Deve ser zerado por software.
+'Bit 0 (RABIF)-> 1 - Mudança de estado de E/S em PORTA/B / 0- Não houve mudança. Deve ser zerado por softwre.
+
+OPTION_REG=%11010001      ' 1 milissegundo
+'*******************************************
+' OPTION_REG bit a bit
+'*******************************************
+'OPTION_REG=%11010001
+'Bit 7 (RABPU) --> 1 - Desabilita os pull-ups internos das portas / 0- Habilita. PORTA/B
+'Bit 6 (INTEDG)--> 1 - Detecta a interrupção na subida da borda /  0 - Detecta na descida.
+'Bit 5 (TOCS)  --> 1 - Interrupção na transição de RA2 / 0 - Transição por ciclo.
+'Bit 4 (TOSE)  --> 1 - Incrementa em alto para baixo. / 0 - Incremento de baixo para alto.
+'Bit 3 (PSA)   --> 1 - Acessa prescaler pelo WDT (Cão de guarda). / 0 - Acessa prescaler por timer0.
+'Bit 2,1,0 (PS)--> 001 - Divide o ciclo em 1:4. Equivalente a 1 milissegundo. Para oscilador em 4 MHz.
+
+' Limpando as portas
+PORTA = 0
+PORTB = 0
+PORTC = 0
+
+' Configuração do DisplayLCD
+' Lcd_Init(PORTC)
+Lcd_Config(PORTC,7,6,5,4,PORTC,2,0,3)
+Lcd_Cmd(Lcd_Cursor_Off)
+Lcd_Cmd(Lcd_Clear)
+
+' Formatação inicial do DisplayLCD
+Lcd_Out(1,1,"[1] [2] [3]")
+Lcd_Out(2,1,"[4] [5] [6]")
+Lcd_Out(3,1,"Keypad: ")
+Lcd_Out(3,9,"NULL")
+
+' Limpando as variaveis
+cont_t0    = 0
+master_out = 0
+keypad_in  = 0
+texto      = ""
+
+alarme[0] = 0
+alarme[1] = 0
+alarme[2] = 0
+alarme[3] = 0
+alarme[4] = 0
+alarme[5] = 0
+executa:
+        IntToStr(keypad_in,texto)
+        Lcd_Out(3,9,texto)
+        
+        StatusAlarme
+        
+        ' Verifica se algum alarme está ativado e
+        ' marca no LCD, com um X, qual alarme que está ativado
+        '
+        ' Os alarmes está em um arranjo de 3x3
+        if alarme[0] = 1 then
+           Lcd_Out(1,2, "X")
+        else
+            if alarme[0] = 0 then
+               Lcd_Out(1,2, " ")
+            end if
+        end if
+        
+        if alarme[1] = 1 then
+           Lcd_Out(1,6, "X")
+        else
+            if alarme[1] = 0 then
+               Lcd_Out(1,6, " ")
+            end if
+        end if
+        
+        if alarme[2] = 1 then
+           Lcd_Out(1,10, "X")
+        else
+            if alarme[2] = 0 then
+               Lcd_Out(1,10, " ")
+            end if
+        end if
+        
+        if alarme[3] = 1 then
+           Lcd_Out(2,2, "X")
+        else
+            if alarme[3] = 0 then
+               Lcd_Out(2,2, " ")
+            end if
+        end if
+        
+        if alarme[4] = 1 then
+           Lcd_Out(2,6, "X")
+        else
+            if alarme[4] = 0 then
+               Lcd_Out(2,6, " ")
+            end if
+        end if
+        
+        if alarme[5] = 1 then
+           Lcd_Out(2,10, "X")
+        else
+            if alarme[5] = 0 then
+               Lcd_Out(2,10, " ")
+            end if
+        end if
+
+        goto executa
+end.
